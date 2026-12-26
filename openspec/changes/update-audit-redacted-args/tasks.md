@@ -16,7 +16,7 @@ Scope: touch only `crates/goose/src/security/audit_redact.rs` (new), `crates/goo
 
 ## 3. Docs
 
-- [ ] 3.1 `docs/threat-model.md`: every statement that the audit records only a hash of the arguments (section 3.1 table row `audit`, boundaries 1–3 Repudiation bullets) now says it records redacted arguments plus the hash; add a changelog entry "v1.1 (2026-12-xx): audit records redacted arguments (update-audit-redacted-args)".
+- [x] 3.1 `docs/threat-model.md`: every statement that the audit records only a hash of the arguments (section 3.1 table row `audit`, boundaries 1–3 Repudiation bullets) now says it records redacted arguments plus the hash; add a changelog entry "v1.1 (2026-12-xx): audit records redacted arguments (update-audit-redacted-args)".
 - [ ] 3.2 At archive time, change the Purpose of `openspec/specs/tool-call-audit/spec.md` to: "Keep a durable, append-only record of every tool request the agent makes, with its arguments redacted of secrets and personal data, so an operator can reconstruct what the agent did in a session and gate selected tools behind approval."
 
 ## 4. Verification

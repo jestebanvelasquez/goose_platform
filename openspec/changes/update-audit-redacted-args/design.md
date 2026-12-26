@@ -52,22 +52,23 @@ the **original** arguments as compact JSON, computed before redaction.
    - `AIza[0-9A-Za-z_-]{35}`
    - JWT: `eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`
    - `Bearer <token>` (case-insensitive) → `Bearer [REDACTED]`
-   - PEM blocks `-----BEGIN … PRIVATE KEY-----` … `-----END … PRIVATE KEY-----`
+   - PEM blocks `-----BEGIN … PRIVATE KEY-----` … `-----END … PRIVATE KEY-----`,
+     only when the body has no shell metacharacters (so a fake block cannot hide a command)
    - credentials in URLs: any userinfo, `scheme://user:pass@`, `scheme://:pass@` or
      `scheme://token@` → `scheme://[REDACTED]@`
    - header values inside strings: `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`
      followed by `:` → name kept, rest of the value (to the closing quote or end of line)
      `[REDACTED]`, whatever the scheme (`Basic`, `Bearer`, …)
-   - assignments whose name contains `password|passwd|pwd|secret|token|api_key|api-key|apikey|access_key`
+   - assignments whose name contains `password|passwd|pwd|secret|token|api_key|api-key|apikey|access_key|private_key|session_key|credential`
      (so `GITHUB_TOKEN=` too), followed by `=` or `:` and a value, also as a JSON pair inside a
-     string; and long CLI flags whose name contains one of those words (`--token`,
+     string (where `authorization` and `cookie` count too); and long CLI flags whose name contains one of those words (`--token`,
      `--access-token`, `--db-password`) followed by `=` or a space and a value, or by the next
      element when the arguments are an array → name kept, value `[REDACTED]`; quoted values are
-     masked whole
+     masked whole, and a value is the full shell word (`'a'\''b'`, `"a"b`)
    Every match becomes `[REDACTED]` (except where the name is kept as above). A value already
    masked by an earlier step is not counted again.
    (Header, any-userinfo, compound-name and array cases added on 2026-12-26 after the review of
-   groups 1 and 2; same option Q1 (a), wider patterns.)
+   groups 1 to 3; same option Q1 (a), wider patterns.)
 4. **E-mail addresses** (Q2) → first character, `***`, `@` and the full domain:
    `jane.doe@example.com` → `j***@example.com`.
 5. **Truncation** (Q3): any string longer than 2,000 characters keeps its first 2,000 and gets
