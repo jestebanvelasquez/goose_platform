@@ -1,6 +1,6 @@
 # Tasks
 
-Scope: touch only `crates/goose/src/security/audit_redact.rs` (new), `crates/goose/src/security/mod.rs` (one `mod` line), `crates/goose/src/security/audit_inspector.rs`, `docs/threat-model.md` and this change folder. No other Rust file, no `Cargo.*`, no `.github/`, no `ui/desktop`. Never run `git push`.
+Scope: touch only `crates/goose/src/security/audit_redact.rs` (new), `crates/goose/src/security/mod.rs` (one `mod` line), `crates/goose/src/security/audit_inspector.rs`, `docs/threat-model.md` and this change folder. No other Rust file, no `Cargo.*`, no `.github/`, no `ui/desktop`. No web search and no questions (nobody can answer them). Experiments only inside a `mktemp -d` directory under `$TMPDIR`; never stage, commit or run `git init`. Never run `git push`.
 
 ## 1. Redaction module
 

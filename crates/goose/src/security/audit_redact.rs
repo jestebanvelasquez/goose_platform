@@ -1,5 +1,5 @@
 use once_cell::sync::Lazy;
-use regex::Regex;
+use regex::{Captures, Regex};
 use serde_json::{Map, Value};
 
 const MAX_STRING_CHARS: usize = 2000;
@@ -29,12 +29,16 @@ struct Patterns {
     pem_private_key: Regex,
     url_credentials: Regex,
     assignment: Regex,
+    json_key: Regex,
     cli_flag: Regex,
     email: Regex,
 }
 
 impl Patterns {
     fn compile() -> Result<Self, String> {
+        let value = r#"(?:"(?:\\.|[^"\r\n])*"?|'(?:\\.|[^'\r\n])*'?|[^ \t\r\n;|&]+)"#;
+        let name = assignment_name_pattern();
+
         Ok(Self {
             sk_token: compile_pattern(r"sk-[A-Za-z0-9_-]{8,}")?,
             github_pat: compile_pattern(
@@ -44,22 +48,53 @@ impl Patterns {
             slack_token: compile_pattern(r"xox[abprs]-[A-Za-z0-9-]{10,}")?,
             google_api_key: compile_pattern(r"AIza[0-9A-Za-z_-]{35}")?,
             jwt: compile_pattern(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")?,
-            bearer: compile_pattern(r"(?i)(Bearer)[ \t]+[A-Za-z0-9._~+/=-]+")?,
+            bearer: compile_pattern(r"([Bb][Ee][Aa][Rr][Ee][Rr])[ \t]+[A-Za-z0-9._~+/=-]+")?,
             pem_private_key: compile_pattern(
-                r"-----BEGIN[ \t]*[A-Za-z0-9 ]*PRIVATE[ \t]+KEY-----[A-Za-z0-9+/= \r\n]*?-----END[ \t]*[A-Za-z0-9 ]*PRIVATE[ \t]+KEY-----",
+                r"-----BEGIN[ \t]*[A-Za-z0-9 ]*PRIVATE[ \t]+KEY-----(?s:.*?)-----END[ \t]*[A-Za-z0-9 ]*PRIVATE[ \t]+KEY-----",
             )?,
-            url_credentials: compile_pattern(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/@ \t]+:[^/@ \t]+@")?,
-            assignment: compile_pattern(
-                r"(?i)(^|[^A-Za-z0-9_-])(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)([ \t]*[=:][ \t]*)[^ \t;,|&]+",
+            url_credentials: compile_pattern(
+                r"([A-Za-z][A-Za-z0-9+.-]*://)[^/@ \t\r\n]+:[^/@ \t\r\n]+@",
             )?,
-            cli_flag: compile_pattern(
-                r"(--password|--token|--secret|--api-key)([ \t]*=[ \t]*|[ \t]+)[^ \t]+",
+            assignment: compile_pattern(&format!(r"({name})([ \t]*[=:][ \t]*){value}"))?,
+            json_key: compile_pattern(
+                r#"(\\?")([A-Za-z0-9_-]+)(\\?")([ \t]*:[ \t]*)(\\?")((?:[^"\\]|\\.)*)(\\?")"#,
             )?,
+            cli_flag: compile_pattern(&format!(
+                r"(--password|--token|--secret|--api-key)([ \t]*=[ \t]*|[ \t]+){value}"
+            ))?,
             email: compile_pattern(
                 r"([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})",
             )?,
         })
     }
+}
+
+fn ci(word: &str) -> String {
+    let mut out = String::with_capacity(word.len() * 4);
+    for ch in word.chars() {
+        if ch.is_ascii_alphabetic() {
+            out.push('[');
+            out.push(ch.to_ascii_uppercase());
+            out.push(ch.to_ascii_lowercase());
+            out.push(']');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn assignment_name_pattern() -> String {
+    let keywords = [
+        ci("password"),
+        ci("passwd"),
+        ci("pwd"),
+        ci("secret"),
+        ci("token"),
+        format!("{}[_-]?{}", ci("api"), ci("key")),
+        format!("{}[_-]?{}", ci("access"), ci("key")),
+    ];
+    format!("[A-Za-z0-9_-]*(?:{})[A-Za-z0-9_-]*", keywords.join("|"))
 }
 
 fn compile_pattern(pattern: &str) -> Result<Regex, String> {
@@ -176,7 +211,8 @@ fn redact_string(string: &str, env_secrets: &[&str], patterns: &Patterns) -> (St
 
     count += replace_all_count(&patterns.bearer, &mut output, "${1} [REDACTED]");
     count += replace_all_count(&patterns.url_credentials, &mut output, "${1}[REDACTED]@");
-    count += replace_all_count(&patterns.assignment, &mut output, "${1}${2}${3}[REDACTED]");
+    count += replace_all_count(&patterns.assignment, &mut output, "${1}${2}[REDACTED]");
+    count += redact_json_keys(&patterns.json_key, &mut output);
     count += replace_all_count(&patterns.cli_flag, &mut output, "${1}${2}[REDACTED]");
     count += replace_all_count(&patterns.email, &mut output, "${1}***@${2}");
 
@@ -186,13 +222,38 @@ fn redact_string(string: &str, env_secrets: &[&str], patterns: &Patterns) -> (St
 }
 
 fn replace_all_count(pattern: &Regex, output: &mut String, replacement: &str) -> usize {
-    let count = pattern.find_iter(output.as_str()).count();
-    if count > 0 {
-        let replaced = pattern
-            .replace_all(output.as_str(), replacement)
-            .into_owned();
+    let haystack = output.as_str();
+    let count = pattern
+        .find_iter(haystack)
+        .filter(|m| !m.as_str().contains("[REDACTED]"))
+        .count();
+    if pattern.is_match(haystack) {
+        let replaced = pattern.replace_all(haystack, replacement).into_owned();
         *output = replaced;
     }
+    count
+}
+
+fn redact_json_keys(pattern: &Regex, output: &mut String) -> usize {
+    let mut count = 0;
+    let replaced = pattern.replace_all(output.as_str(), |caps: &Captures| {
+        let key = caps.get(2).map(|m| m.as_str()).unwrap_or("");
+        if is_secret_named_key(key) {
+            let already_redacted = caps
+                .get(0)
+                .is_some_and(|m| m.as_str().contains("[REDACTED]"));
+            if !already_redacted {
+                count += 1;
+            }
+            format!(
+                "{}{}{}{}{}[REDACTED]{}",
+                &caps[1], &caps[2], &caps[3], &caps[4], &caps[5], &caps[7]
+            )
+        } else {
+            caps[0].to_string()
+        }
+    });
+    *output = replaced.into_owned();
     count
 }
 
@@ -422,5 +483,104 @@ mod tests {
         assert_eq!(out["steps"][1]["nested"]["password"], "[REDACTED]");
         assert_eq!(out["meta"]["contact"], "j***@example.com");
         assert_eq!(count, 3);
+    }
+
+    #[test]
+    fn assignment_matches_compound_secret_names() {
+        let cases = [
+            (
+                "export GITHUB_TOKEN=abc123",
+                "export GITHUB_TOKEN=[REDACTED]",
+            ),
+            ("DB_PASSWORD=hunter2", "DB_PASSWORD=[REDACTED]"),
+            (
+                "AWS_SECRET_ACCESS_KEY=abc/def+1",
+                "AWS_SECRET_ACCESS_KEY=[REDACTED]",
+            ),
+        ];
+        for (input, expected) in cases {
+            let (out, count) = redact(json!({"v": input}));
+            assert_eq!(out["v"], expected, "input: {input}");
+            assert_eq!(count, 1, "input: {input}");
+        }
+    }
+
+    #[test]
+    fn quoted_values_with_spaces_are_redacted() {
+        let cases = [
+            (r#"password="my long pass""#, "password=[REDACTED]"),
+            (r#"password="abc def"#, "password=[REDACTED]"),
+            (
+                "curl --password 'my long pass' https://x",
+                "curl --password [REDACTED] https://x",
+            ),
+            (
+                r#"curl --token="a b" https://x"#,
+                "curl --token=[REDACTED] https://x",
+            ),
+        ];
+        for (input, expected) in cases {
+            let (out, count) = redact(json!({"v": input}));
+            assert_eq!(out["v"], expected, "input: {input}");
+            assert_eq!(count, 1, "input: {input}");
+        }
+    }
+
+    #[test]
+    fn json_in_string_secret_value_is_redacted() {
+        let (out, count) = redact(json!({"v": r#"{"password": "hunter2", "user": "ana"}"#}));
+        assert_eq!(out["v"], r#"{"password": "[REDACTED]", "user": "ana"}"#);
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn json_in_string_escaped_quotes_are_redacted() {
+        let (out, count) = redact(json!({"v": r#"{\"password\": \"hunter2\"}"#}));
+        assert_eq!(out["v"], r#"{\"password\": \"[REDACTED]\"}"#);
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn unquoted_value_with_comma_is_fully_redacted() {
+        let (out, count) = redact(json!({"v": "password=ab,cd"}));
+        assert_eq!(out["v"], "password=[REDACTED]");
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn unquoted_value_does_not_cross_newline() {
+        let (out, count) = redact(json!({"v": "password=x\nnext line"}));
+        assert_eq!(out["v"], "password=[REDACTED]\nnext line");
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn pem_block_with_headers_is_redacted() {
+        let input = "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,ABCD\n\nAAAA\n-----END RSA PRIVATE KEY-----";
+        let (out, count) = redact(json!({"v": input}));
+        assert_eq!(out["v"], "[REDACTED]");
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn pem_block_with_literal_newlines_is_redacted() {
+        let input = r"-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----";
+        let (out, count) = redact(json!({"v": input}));
+        assert_eq!(out["v"], "[REDACTED]");
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn already_redacted_value_is_not_double_counted() {
+        let (out, count) = redact(json!({"v": "token=sk-test-SECRET123"}));
+        assert_eq!(out["v"], "token=[REDACTED]");
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn bearer_name_is_case_insensitive() {
+        let (out, count) = redact(json!({"v": "bearer abc123def456"}));
+        assert_eq!(out["v"], "bearer [REDACTED]");
+        assert_eq!(count, 1);
     }
 }
