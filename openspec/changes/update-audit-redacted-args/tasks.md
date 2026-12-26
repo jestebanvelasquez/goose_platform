@@ -10,9 +10,9 @@ Scope: touch only `crates/goose/src/security/audit_redact.rs` (new), `crates/goo
 
 ## 2. Inspector
 
-- [ ] 2.1 In `AuditInspector::inspect`, collect the environment secret values once per call, compute `args_sha256` from the original arguments, then add `args` and `redactions` from `redact_args` (design D-B). Malformed requests: all four fields `null`.
-- [ ] 2.2 If redaction reports an error, deny every request of the batch exactly like a write failure (D-27, `Ok` + `Deny`, error log), and write nothing.
-- [ ] 2.3 Replace `test_arguments_are_hashed_not_written` with `test_arguments_are_recorded_redacted` (spec scenario "Secret-looking argument is redacted, the rest is kept"); update `test_records_two_requests_and_preserves_existing_lines` and `test_malformed_request_is_recorded_with_nulls` for the new fields; add inspector-level tests for the "Secret-named key", "Environment secret value" (set and remove the variable inside the test) and "Redaction failure denies the request" scenarios.
+- [x] 2.1 In `AuditInspector::inspect`, collect the environment secret values once per call, compute `args_sha256` from the original arguments, then add `args` and `redactions` from `redact_args` (design D-B). Malformed requests: all four fields `null`.
+- [x] 2.2 If redaction reports an error, deny every request of the batch exactly like a write failure (D-27, `Ok` + `Deny`, error log), and write nothing.
+- [x] 2.3 Replace `test_arguments_are_hashed_not_written` with `test_arguments_are_recorded_redacted` (spec scenario "Secret-looking argument is redacted, the rest is kept"); update `test_records_two_requests_and_preserves_existing_lines` and `test_malformed_request_is_recorded_with_nulls` for the new fields; add inspector-level tests for the "Secret-named key", "Environment secret value" (set and remove the variable inside the test) and "Redaction failure denies the request" scenarios.
 
 ## 3. Docs
 
