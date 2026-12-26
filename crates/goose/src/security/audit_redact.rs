@@ -28,9 +28,11 @@ struct Patterns {
     bearer: Regex,
     pem_private_key: Regex,
     url_credentials: Regex,
+    header: Regex,
     assignment: Regex,
     json_key: Regex,
     cli_flag: Regex,
+    cli_flag_name: Regex,
     email: Regex,
 }
 
@@ -52,16 +54,20 @@ impl Patterns {
             pem_private_key: compile_pattern(
                 r"-----BEGIN[ \t]*[A-Za-z0-9 ]*PRIVATE[ \t]+KEY-----(?s:.*?)-----END[ \t]*[A-Za-z0-9 ]*PRIVATE[ \t]+KEY-----",
             )?,
-            url_credentials: compile_pattern(
-                r"([A-Za-z][A-Za-z0-9+.-]*://)[^/@ \t\r\n]+:[^/@ \t\r\n]+@",
-            )?,
+            url_credentials: compile_pattern(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/@ \t\r\n?#]+@")?,
+            header: compile_pattern(&format!(
+                r#"({})([ \t]*:[ \t]*)([^"'\r\n]+)"#,
+                header_name_pattern()
+            ))?,
             assignment: compile_pattern(&format!(r"({name})([ \t]*[=:][ \t]*){value}"))?,
             json_key: compile_pattern(
                 r#"(\\?")([A-Za-z0-9_-]+)(\\?")([ \t]*:[ \t]*)(\\?")((?:[^"\\]|\\.)*)(\\?")"#,
             )?,
             cli_flag: compile_pattern(&format!(
-                r"(--password|--token|--secret|--api-key)([ \t]*=[ \t]*|[ \t]+){value}"
+                r"({})([ \t]*=[ \t]*|[ \t]+){value}",
+                cli_flag_name_pattern()
             ))?,
+            cli_flag_name: compile_pattern(&format!(r"^{}$", cli_flag_name_pattern()))?,
             email: compile_pattern(
                 r"([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})",
             )?,
@@ -95,6 +101,28 @@ fn assignment_name_pattern() -> String {
         format!("{}[_-]?{}", ci("access"), ci("key")),
     ];
     format!("[A-Za-z0-9_-]*(?:{})[A-Za-z0-9_-]*", keywords.join("|"))
+}
+
+fn header_name_pattern() -> String {
+    [
+        ci("Proxy-Authorization"),
+        ci("Set-Cookie"),
+        ci("Authorization"),
+        ci("Cookie"),
+    ]
+    .join("|")
+}
+
+fn cli_flag_name_pattern() -> String {
+    let keywords = [
+        ci("password"),
+        ci("passwd"),
+        ci("secret"),
+        ci("token"),
+        format!("{}[-_]?{}", ci("api"), ci("key")),
+        format!("{}[-_]?{}", ci("access"), ci("key")),
+    ];
+    format!("--[A-Za-z0-9_-]*(?:{})[A-Za-z0-9_-]*", keywords.join("|"))
 }
 
 fn compile_pattern(pattern: &str) -> Result<Regex, String> {
@@ -143,10 +171,27 @@ fn redact_value(value: &Value, env_secrets: &[&str], patterns: &Patterns) -> (Va
         Value::Array(values) => {
             let mut redacted = Vec::with_capacity(values.len());
             let mut count = 0;
-            for value in values {
+            let mut index = 0;
+            while index < values.len() {
+                let value = &values[index];
+                let is_flag = matches!(
+                    value,
+                    Value::String(string) if patterns.cli_flag_name.is_match(string)
+                );
                 let (value, masked) = redact_value(value, env_secrets, patterns);
                 redacted.push(value);
                 count += masked;
+                if is_flag && index + 1 < values.len() {
+                    if let Value::String(next) = &values[index + 1] {
+                        if !next.starts_with("--") {
+                            redacted.push(Value::String("[REDACTED]".to_string()));
+                            count += 1;
+                            index += 2;
+                            continue;
+                        }
+                    }
+                }
+                index += 1;
             }
             (Value::Array(redacted), count)
         }
@@ -211,6 +256,7 @@ fn redact_string(string: &str, env_secrets: &[&str], patterns: &Patterns) -> (St
 
     count += replace_all_count(&patterns.bearer, &mut output, "${1} [REDACTED]");
     count += replace_all_count(&patterns.url_credentials, &mut output, "${1}[REDACTED]@");
+    count += replace_all_count(&patterns.header, &mut output, "${1}${2}[REDACTED]");
     count += replace_all_count(&patterns.assignment, &mut output, "${1}${2}[REDACTED]");
     count += redact_json_keys(&patterns.json_key, &mut output);
     count += replace_all_count(&patterns.cli_flag, &mut output, "${1}${2}[REDACTED]");
@@ -383,16 +429,16 @@ mod tests {
     }
 
     #[test]
-    fn bearer_token_keeps_name() {
+    fn authorization_bearer_header_is_redacted() {
         let (out, count) = redact(json!({"v": "Authorization: Bearer abc123def456"}));
-        assert_eq!(out["v"], "Authorization: Bearer [REDACTED]");
+        assert_eq!(out["v"], "Authorization: [REDACTED]");
         assert_eq!(count, 1);
     }
 
     #[test]
     fn bearer_without_token_unchanged() {
-        let (out, count) = redact(json!({"v": "Authorization: Bearer"}));
-        assert_eq!(out["v"], "Authorization: Bearer");
+        let (out, count) = redact(json!({"v": "Bearer"}));
+        assert_eq!(out["v"], "Bearer");
         assert_eq!(count, 0);
     }
 
@@ -582,5 +628,103 @@ mod tests {
         let (out, count) = redact(json!({"v": "bearer abc123def456"}));
         assert_eq!(out["v"], "bearer [REDACTED]");
         assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn url_credentials_any_userinfo_redacted() {
+        let cases = [
+            (
+                "redis://:pass@localhost:6379",
+                "redis://[REDACTED]@localhost:6379",
+            ),
+            ("https://ghtoken@host/path", "https://[REDACTED]@host/path"),
+            ("https://user:pass@host", "https://[REDACTED]@host"),
+        ];
+        for (input, expected) in cases {
+            let (out, count) = redact(json!({"v": input}));
+            assert_eq!(out["v"], expected, "input: {input}");
+            assert_eq!(count, 1, "input: {input}");
+        }
+    }
+
+    #[test]
+    fn url_at_sign_after_path_query_or_fragment_unchanged() {
+        let cases = [
+            "https://example.com/@user",
+            "https://example.com?x=a@b",
+            "https://example.com#a@b",
+        ];
+        for input in cases {
+            let (out, count) = redact(json!({"v": input}));
+            assert_eq!(out["v"], input, "input: {input}");
+            assert_eq!(count, 0, "input: {input}");
+        }
+    }
+
+    #[test]
+    fn header_values_are_redacted() {
+        let cases = [
+            (
+                r#"curl -H "Authorization: Basic dXNlcjpwYXNz" https://x"#,
+                r#"curl -H "Authorization: [REDACTED]" https://x"#,
+            ),
+            (
+                r#"curl -H 'Cookie: sid=abc; csrf=def' https://x"#,
+                r#"curl -H 'Cookie: [REDACTED]' https://x"#,
+            ),
+            ("Authorization: Basic abc", "Authorization: [REDACTED]"),
+            (
+                "Proxy-Authorization: Basic abc",
+                "Proxy-Authorization: [REDACTED]",
+            ),
+            ("Set-Cookie: session=xyz", "Set-Cookie: [REDACTED]"),
+        ];
+        for (input, expected) in cases {
+            let (out, count) = redact(json!({"v": input}));
+            assert_eq!(out["v"], expected, "input: {input}");
+            assert_eq!(count, 1, "input: {input}");
+        }
+    }
+
+    #[test]
+    fn header_name_is_case_insensitive() {
+        let (out, count) = redact(json!({"v": "authorization: basic abc"}));
+        assert_eq!(out["v"], "authorization: [REDACTED]");
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn non_sensitive_header_unchanged() {
+        let (out, count) = redact(json!({"v": "Content-Type: application/json"}));
+        assert_eq!(out["v"], "Content-Type: application/json");
+        assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn compound_cli_flags_are_redacted() {
+        let cases = [
+            ("--access-token abc", "--access-token [REDACTED]"),
+            ("--db-password=abc", "--db-password=[REDACTED]"),
+            ("--client-secret 'a b'", "--client-secret [REDACTED]"),
+        ];
+        for (input, expected) in cases {
+            let (out, count) = redact(json!({"v": input}));
+            assert_eq!(out["v"], expected, "input: {input}");
+            assert_eq!(count, 1, "input: {input}");
+        }
+    }
+
+    #[test]
+    fn array_flag_value_is_redacted() {
+        let (out, count) = redact(json!(["curl", "--token", "abc123", "https://x"]));
+        assert_eq!(out, json!(["curl", "--token", "[REDACTED]", "https://x"]));
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn array_flag_followed_by_flag_is_not_redacted() {
+        let (out, count) = redact(json!(["curl", "--token", "--verbose", "https://x"]));
+        assert_eq!(out, json!(["curl", "--token", "--verbose", "https://x"]));
+        assert_eq!(count, 0);
     }
 }

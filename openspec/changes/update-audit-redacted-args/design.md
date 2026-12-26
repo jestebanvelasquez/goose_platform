@@ -25,7 +25,7 @@ tool results or decisions (DT-11); redacting other goose logs.
 
 ### D-A New file for redaction
 All redaction lives in `crates/goose/src/security/audit_redact.rs`, a pure function
-`redact_args(args: &serde_json::Value, env_secrets: &[String]) -> (serde_json::Value, usize)`
+`redact_args(args: &serde_json::Value, env_secrets: &[String]) -> Result<(serde_json::Value, usize), String>`
 returning the redacted copy and the number of masked values. New file, so upstream syncs do
 not conflict (ADR-001, decision 6). `audit_inspector.rs` collects `env_secrets` once per
 `inspect` call and adds `args` and `redactions` to the line.
@@ -53,11 +53,21 @@ the **original** arguments as compact JSON, computed before redaction.
    - JWT: `eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`
    - `Bearer <token>` (case-insensitive) → `Bearer [REDACTED]`
    - PEM blocks `-----BEGIN … PRIVATE KEY-----` … `-----END … PRIVATE KEY-----`
-   - credentials in URLs `scheme://user:pass@` → `scheme://[REDACTED]@`
-   - assignments `password|passwd|pwd|secret|token|api_key|api-key|apikey|access_key` followed
-     by `=` or `:` and a value, and CLI flags `--password`, `--token`, `--secret`, `--api-key`
-     followed by `=` or a space and a value → name kept, value `[REDACTED]`
-   Every match becomes `[REDACTED]` (except where the name is kept as above).
+   - credentials in URLs: any userinfo, `scheme://user:pass@`, `scheme://:pass@` or
+     `scheme://token@` → `scheme://[REDACTED]@`
+   - header values inside strings: `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`
+     followed by `:` → name kept, rest of the value (to the closing quote or end of line)
+     `[REDACTED]`, whatever the scheme (`Basic`, `Bearer`, …)
+   - assignments whose name contains `password|passwd|pwd|secret|token|api_key|api-key|apikey|access_key`
+     (so `GITHUB_TOKEN=` too), followed by `=` or `:` and a value, also as a JSON pair inside a
+     string; and long CLI flags whose name contains one of those words (`--token`,
+     `--access-token`, `--db-password`) followed by `=` or a space and a value, or by the next
+     element when the arguments are an array → name kept, value `[REDACTED]`; quoted values are
+     masked whole
+   Every match becomes `[REDACTED]` (except where the name is kept as above). A value already
+   masked by an earlier step is not counted again.
+   (Header, any-userinfo, compound-name and array cases added on 2026-12-26 after the review of
+   groups 1 and 2; same option Q1 (a), wider patterns.)
 4. **E-mail addresses** (Q2) → first character, `***`, `@` and the full domain:
    `jane.doe@example.com` → `j***@example.com`.
 5. **Truncation** (Q3): any string longer than 2,000 characters keeps its first 2,000 and gets

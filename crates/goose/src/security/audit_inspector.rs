@@ -146,7 +146,10 @@ impl ToolInspector for AuditInspector {
                             );
                             return Ok(self.deny_all(
                                 tool_requests,
-                                format!("audit record could not be redacted: {}", error),
+                                format!(
+                                    "audit record could not be produced: redaction failed: {}",
+                                    error
+                                ),
                             ));
                         }
                     };
@@ -530,7 +533,9 @@ mod tests {
         assert_eq!(results.len(), 2);
         for result in &results {
             assert!(matches!(result.action, InspectionAction::Deny));
-            assert!(result.reason.contains("audit record could not be redacted"));
+            assert!(result
+                .reason
+                .contains("audit record could not be produced: redaction failed"));
         }
 
         assert!(!path.exists());
