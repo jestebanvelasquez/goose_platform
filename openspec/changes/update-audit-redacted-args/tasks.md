@@ -4,9 +4,9 @@ Scope: touch only `crates/goose/src/security/audit_redact.rs` (new), `crates/goo
 
 ## 1. Redaction module
 
-- [ ] 1.1 Run `cargo tree -e features -i regex -p goose` and write the enabled regex features in `summary.md`; choose pattern syntax per design D-E.
-- [ ] 1.2 Create `crates/goose/src/security/audit_redact.rs` with `redact_args` per design D-A and the order of D-C (keys, environment values, token formats, e-mail per Q2, truncation per Q3). Patterns compiled once (`once_cell::sync::Lazy`) and a function that reports a compile error instead of panicking (D-D). Declare it in `security/mod.rs`.
-- [ ] 1.3 Unit tests in `audit_redact.rs`: one positive and one negative case per rule of D-C, `max_tokens: 1000` kept, nested objects and arrays, a 2,500-character value truncated after redaction, and a test that compiles every pattern.
+- [x] 1.1 Run `cargo tree -e features -i regex -p goose` and write the enabled regex features in `summary.md`; choose pattern syntax per design D-E.
+- [x] 1.2 Create `crates/goose/src/security/audit_redact.rs` with `redact_args` per design D-A and the order of D-C (keys, environment values, token formats, e-mail per Q2, truncation per Q3). Patterns compiled once (`once_cell::sync::Lazy`) and a function that reports a compile error instead of panicking (D-D). Declare it in `security/mod.rs`.
+- [x] 1.3 Unit tests in `audit_redact.rs`: one positive and one negative case per rule of D-C, `max_tokens: 1000` kept, nested objects and arrays, a 2,500-character value truncated after redaction, and a test that compiles every pattern.
 
 ## 2. Inspector
 
