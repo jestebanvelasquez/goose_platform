@@ -591,8 +591,10 @@ an MCP server, arriving in F3/F5.
   (§3, `crates/goose/src/agents/state_machine/tool_approval.rs::GooseToolApproval::check`).
 - This adds a new untrusted-content leg (email) and, if the MCP server also supports sending, a
   new external-communication leg — which would keep the trifecta **present**.
-- The audit inspector already records request hashes; when email data appears, the unsalted
-  hash of arguments becomes a privacy concern (DT-01).
+- The audit inspector already records request hashes and now also saves redacted arguments;
+  when email data appears, the unsalted hash of arguments remains a privacy concern (DT-01),
+  and although e-mail addresses are masked the rest of a message's text stays in `audit.jsonl`
+  (up to 2,000 characters per value), with pattern redaction being best-effort.
 
 Modelled as **planned** and separated from the current config, per Q2 (a).
 
@@ -606,7 +608,7 @@ existing DT id are labelled "proposed DT".
 
 | # | Risk | Severity | Debt id |
 |---|------|----------|---------|
-| 1 | Audit arguments are hashed with unsalted SHA-256; short/predictable values (e.g. a single command token) can be brute-forced once email or calendar data reaches the audit log | High | DT-01 |
+| 1 | Audit arguments are hashed with unsalted SHA-256 and now also recorded redacted; short/predictable values (e.g. a single command token) can be brute-forced, and although e-mail addresses are masked the rest of a message's text stays in `audit.jsonl` (up to 2,000 characters per value, best-effort pattern redaction), once email or calendar data reaches the audit log | High | DT-01 |
 | 2 | Audit hash depends on JSON key order (`serde_json` `preserve_order`), so semantically equal calls hash differently | Low | DT-10 |
 | 3 | Audit records the request, not the final decision or result; `audit.jsonl` alone cannot reconstruct Allow/Deny | Medium | DT-11 |
 | 4 | `audit.jsonl` has no rotation, retention or tamper-evidence and is writable by the agent's own shell | Medium | DT-12 |
@@ -638,7 +640,7 @@ extension) changes, the affected section must be updated and cited against the n
 | Version | Date | Change | Status |
 |---|---|---|---|
 | 1 | 2026-12-19 | Initial threat model for `platform` `e2a433cf6fefc250d94aacbe3fd94569f99bc6e7` | approved 2026-12-19 |
-| 1.1 | 2026-12-xx | audit records redacted arguments (update-audit-redacted-args) | draft |
+| 1.1 | 2026-12-26 | audit records redacted arguments (update-audit-redacted-args) | draft |
 
 ### Errata for v2
 
