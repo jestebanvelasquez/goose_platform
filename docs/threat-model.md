@@ -157,7 +157,7 @@ not a claim that no others exist.
 
 | Inspector | Sees (analyzes) | Action capability | Default-enabled? |
 |---|---|---|---|
-| `audit` | tool requests only; binds `messages` to `_messages`, never reads it (`crates/goose/src/security/audit_inspector.rs::AuditInspector::inspect`) | records a SHA-256 hash of each request's arguments to `audit.jsonl`; `Deny` (fail-closed) if it cannot write; `RequireApproval` for tools named in `GOOSE_AUDIT_ASK` (`crates/goose/src/security/audit_inspector.rs::AuditInspector::inspect`) | yes — `AuditInspector::new()` registered unconditionally (`crates/goose/src/agents/services.rs::StateMachineServices::create_tool_inspection_manager`) |
+| `audit` | tool requests only; binds `messages` to `_messages`, never reads it (`crates/goose/src/security/audit_inspector.rs::AuditInspector::inspect`) | records each request's arguments (redacted of secrets and personal data) plus their SHA-256 hash to `audit.jsonl`; `Deny` (fail-closed) if it cannot write or redact; `RequireApproval` for tools named in `GOOSE_AUDIT_ASK` (`crates/goose/src/security/audit_inspector.rs::AuditInspector::inspect`) | yes — `AuditInspector::new()` registered unconditionally (`crates/goose/src/agents/services.rs::StateMachineServices::create_tool_inspection_manager`) |
 | `security` | **`shell` tool requests only** — `PromptInjectionScanner::analyze_tool_call_with_context` returns early (`scanned: false`) for any tool that is not `shell` (`crates/goose/src/security/scanner.rs::PromptInjectionScanner::analyze_tool_call_with_context` → `is_shell_tool_name`), so it analyzes nothing for non-`shell` tools, including skill/recipe text. For a `shell` call it scans the command and reads `messages` only as user-role text context — `extract_user_messages` keeps `effective_role == User` and `MessageContent::Text`, skipping `ToolResponse` (`crates/goose/src/security/scanner.rs::PromptInjectionScanner::extract_user_messages`) | `RequireApproval` when a finding is malicious; emits **no `InspectionResult`** on a safe call, not `Allow` (`crates/goose/src/security/mod.rs::SecurityManager::analyze_tool_requests` pushes a `SecurityResult` only when `is_malicious`; `crates/goose/src/security/security_inspector.rs::SecurityInspector::inspect`) | **no** — `is_prompt_injection_detection_enabled` first checks the `SECURITY_PROMPT_ENABLED_OVERRIDE` env var: if it is literally `true`/`false`, that value wins, so the override can enable detection without `SECURITY_PROMPT_ENABLED` or disable it despite `SECURITY_PROMPT_ENABLED=true`; only when the override is unset does it fall back to `SECURITY_PROMPT_ENABLED` (default `false`). `SECURITY_PROMPT_CLASSIFIER_ENABLED` alone does not enable it (`crates/goose/src/security/mod.rs::SecurityManager::is_prompt_injection_detection_enabled`, `crates/goose/src/security/mod.rs::get_override`; `analyze_tool_requests` returns empty when disabled) |
 | `egress` | shell/web tool request text only; binds `messages` to `_messages` (`crates/goose/src/security/egress_inspector.rs::EgressInspector::inspect`) | detects network destinations, **log only / non-blocking**: emits **no `InspectionResult`** when a request has no shell/web tool or no destination; when it does detect destinations it logs them and returns `Allow` (`crates/goose/src/security/egress_inspector.rs::EgressInspector::inspect`) | yes — `EgressInspector::new()` registered unconditionally (`crates/goose/src/agents/services.rs::StateMachineServices::create_tool_inspection_manager`) |
 | `adversary` | reviews only tool requests whose name is in the configured `tools:` list — default `["shell"]` (`DEFAULT_TOOLS`); `should_review` filters by the list and only selected requests reach `consult_llm` (`crates/goose/src/security/adversary_inspector.rs::DEFAULT_TOOLS` / `should_review` / `inspect`). It also reads `messages` only as user-role `MessageContent::Text` (original task + last 4 user text messages); `ToolResponse` content is skipped (`crates/goose/src/security/adversary_inspector.rs::AdversaryInspector::extract_original_task` / `extract_recent_user_messages`) | LLM review: `Deny` (BLOCK) / `Allow` (ALLOW) / fail-open `Allow` on error (`crates/goose/src/security/adversary_inspector.rs::AdversaryInspector::inspect`) | **no** — `is_enabled` = `adversary.md` present at `<config_dir>/adversary.md` (`crates/goose/src/security/adversary_inspector.rs::AdversaryInspector::get_config` → `crates/goose/src/config/paths.rs::Paths::config_dir`) |
@@ -225,7 +225,7 @@ original task and recent user-role text directly
   `crates/oi-kit-provider-types/src/conversation.rs::Conversation` is a `Vec<Message>`). At rest
   it is also persisted to SQLite (`sessions.db`), so a local process or the agent's own shell can
   modify it (see §4.8). Maps to **ASI06 Memory and Context Poisoning** **(inferred)**.
-- **R (Repudiation)** — the audit inspector records request hashes, not outcomes
+- **R (Repudiation)** — the audit inspector records each request's redacted arguments plus their hash, not outcomes
   (`crates/goose/src/security/audit_inspector.rs::AuditInspector::inspect`; see DT-11).
 - **I (Information disclosure)** — the prompt and agent-visible tool results are sent to the
   model provider; messages not marked `agent_visible` are filtered out first
@@ -254,7 +254,7 @@ to call.
   inspected here **(inferred)**.
 - **T (Tampering)** — same as spoofing: transport-level protection only, not inspected here
   **(inferred)**.
-- **R (Repudiation)** — the audit inspector records hashes of **tool requests** only, not the
+- **R (Repudiation)** — the audit inspector records **tool requests** only (their redacted arguments plus the hash), not the
   model's assistant text and not the resulting decision/result
   (`crates/goose/src/security/audit_inspector.rs::AuditInspector::inspect`; see DT-11).
 - **I (Information disclosure)** — agent-visible conversation content (user prompt, assistant
@@ -291,7 +291,7 @@ The model's tool request arguments are the primary carrier of untrusted content.
   `crates/goose/src/security/mod.rs::SecurityManager::analyze_tool_requests` →
   `crates/goose/src/security/scanner.rs::PromptInjectionScanner::analyze_tool_call_with_context`
   returns early for non-`shell` tools). Maps to **ASI01 Agent Goal Hijack** **(inferred)**.
-- **R (Repudiation)** — audit records request hashes, not the decision or result (see DT-11).
+- **R (Repudiation)** — audit records redacted request arguments plus their hash, not the decision or result (see DT-11).
 - **I (Information disclosure)** — `egress` detects network destinations in shell/web commands
   (`crates/goose/src/security/egress_inspector.rs::EgressInspector::inspect`) but only **logs**
   them: when it finds a destination it emits `InspectionAction::Allow` (non-blocking), and when
@@ -458,8 +458,10 @@ configuration.
 
 ### 4.7 Fail-open vs fail-closed summary
 
-- **Fail-closed:** `audit` denies every request if it cannot write its record
-  (`crates/goose/src/security/audit_inspector.rs::AuditInspector::inspect`).
+- **Fail-closed:** `audit` denies every request if it cannot write its record or cannot
+  redact the arguments before writing
+  (`crates/goose/src/security/audit_inspector.rs::AuditInspector::inspect`;
+  `crates/goose/src/security/audit_redact.rs::redact_args`).
 - **Fail-open:** `adversary` returns `Allow` when the LLM review errors
   (`crates/goose/src/security/adversary_inspector.rs::AdversaryInspector::inspect`); `egress`
   never blocks; `security` is disabled by default.
@@ -591,8 +593,10 @@ an MCP server, arriving in F3/F5.
   (§3, `crates/goose/src/agents/state_machine/tool_approval.rs::GooseToolApproval::check`).
 - This adds a new untrusted-content leg (email) and, if the MCP server also supports sending, a
   new external-communication leg — which would keep the trifecta **present**.
-- The audit inspector already records request hashes; when email data appears, the unsalted
-  hash of arguments becomes a privacy concern (DT-01).
+- The audit inspector already records request hashes and now also saves redacted arguments;
+  when email data appears, the unsalted hash of arguments remains a privacy concern (DT-01),
+  and although e-mail addresses are masked the rest of a message's text stays in `audit.jsonl`
+  (up to 2,000 characters per value), with pattern redaction being best-effort.
 
 Modelled as **planned** and separated from the current config, per Q2 (a).
 
@@ -606,7 +610,7 @@ existing DT id are labelled "proposed DT".
 
 | # | Risk | Severity | Debt id |
 |---|------|----------|---------|
-| 1 | Audit arguments are hashed with unsalted SHA-256; short/predictable values (e.g. a single command token) can be brute-forced once email or calendar data reaches the audit log | High | DT-01 |
+| 1 | Audit arguments are hashed with unsalted SHA-256 and now also recorded redacted; short/predictable values (e.g. a single command token) can be brute-forced, and although e-mail addresses are masked the rest of a message's text stays in `audit.jsonl` (up to 2,000 characters per value, best-effort pattern redaction), once email or calendar data reaches the audit log | High | DT-01 |
 | 2 | Audit hash depends on JSON key order (`serde_json` `preserve_order`), so semantically equal calls hash differently | Low | DT-10 |
 | 3 | Audit records the request, not the final decision or result; `audit.jsonl` alone cannot reconstruct Allow/Deny | Medium | DT-11 |
 | 4 | `audit.jsonl` has no rotation, retention or tamper-evidence and is writable by the agent's own shell | Medium | DT-12 |
@@ -638,6 +642,7 @@ extension) changes, the affected section must be updated and cited against the n
 | Version | Date | Change | Status |
 |---|---|---|---|
 | 1 | 2026-12-19 | Initial threat model for `platform` `e2a433cf6fefc250d94aacbe3fd94569f99bc6e7` | approved 2026-12-19 |
+| 1.1 | 2026-12-26 | audit records redacted arguments (update-audit-redacted-args) | draft |
 
 ### Errata for v2
 
