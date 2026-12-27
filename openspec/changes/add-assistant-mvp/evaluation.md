@@ -40,4 +40,4 @@ Not checkable here (day 2 on the Mac): seatbelt behaviour, keychain inside `srt`
 | `mvp-setup.sh` defaulted to `goose` from `PATH`, which on the architect's Mac is an old build without the audit | defaults to the `goose-platform` copy; fails if it is missing instead of falling back to `PATH` |
 | The audit now stores redacted arguments (D-48), so mail and calendar queries reach `audit.jsonl` | documented in `LEEME.md` |
 | Friction-log location and review date changed (D-51) | updated in `LEEME.md` |
-| `trustd` accepted for `goose-platform` in cloud mode only (D-50) | no change; needs the architect's decision for the MVP |
+| `trustd` accepted for `goose-platform` in cloud mode only (D-50) | enabled for the MVP too, with the architect's OK (2026-12-27); not yet tested on macOS |

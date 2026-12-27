@@ -93,6 +93,9 @@ Después, la prueba de inyección: `mvp/pruebas/prueba-inyeccion-correo.md`.
   tu Mac, en un archivo que solo lee tu usuario (D-48).
 - **El token del bot** aparece en la lista de procesos de tu Mac mientras corre el gateway (goose
   solo lo acepta como argumento). Solo lo ve tu usuario.
+- **`trustd` queda abierto**, el servicio de macOS que verifica certificados, porque goose no conecta sin él.
+  `srt` avisa de que es una vía posible para sacar datos. Lo aceptaste el 27 dic: aquí el modelo no tiene shell
+  ni herramientas de escritura con las que usarla.
 - **La Mac tiene que estar despierta.** Si duerme a las 7:00, el resumen sale al despertar.
 - **El gateway de Telegram es experimental** en goose. Si falla, los resúmenes programados siguen
   llegando (no dependen de él).

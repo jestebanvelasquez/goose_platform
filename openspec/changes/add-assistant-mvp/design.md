@@ -54,7 +54,7 @@ Hard stop = prepaid balance at DeepSeek. Soft stops = `max_turns` in each recipe
 
 - [Telegram gateway is experimental upstream] → it is optional for the morning summary (push path does not depend on it); friction-log records failures.
 - [OAuth refresh or Google MCP elicitation fails inside `srt`] → day-2 check; fallback is to widen only the named host or Mach service, never to drop `srt`.
-- [rustls/TLS needs `trustd.agent` on macOS] → if TLS fails inside `srt`, set `enableWeakerNetworkIsolation: true` (documented exfiltration vector through trustd; accepted only with the architect's OK). D-50 accepted this risk for `goose-platform` in cloud mode, not for the MVP; the MVP stays at `false` until he decides.
+- [rustls/TLS needs `trustd.agent` on macOS] → `enableWeakerNetworkIsolation: true` (documented exfiltration vector through trustd), as in D-50 for `goose-platform`. Accepted by the architect for the MVP on 2026-12-27: the model has no shell or write tool to reach trustd with. `srt` only reads this option on macOS.
 - [Prompt injection in mail alters the summary] → accepted; recipes tell the model mail is data and to flag suspicious mail; the manual injection test measures it.
 - [Mac asleep at 07:00] → launchd runs the job at wake; VM later.
 - [`srt` is a "beta research preview"] → pinned version; sandbox check before each upgrade.
