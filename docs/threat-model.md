@@ -458,8 +458,10 @@ configuration.
 
 ### 4.7 Fail-open vs fail-closed summary
 
-- **Fail-closed:** `audit` denies every request if it cannot write its record
-  (`crates/goose/src/security/audit_inspector.rs::AuditInspector::inspect`).
+- **Fail-closed:** `audit` denies every request if it cannot write its record or cannot
+  redact the arguments before writing
+  (`crates/goose/src/security/audit_inspector.rs::AuditInspector::inspect`;
+  `crates/goose/src/security/audit_redact.rs::redact_args`).
 - **Fail-open:** `adversary` returns `Allow` when the LLM review errors
   (`crates/goose/src/security/adversary_inspector.rs::AdversaryInspector::inspect`); `egress`
   never blocks; `security` is disabled by default.

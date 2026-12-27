@@ -23,4 +23,4 @@ Scope: touch only `crates/goose/src/security/audit_redact.rs` (new), `crates/goo
 
 - [ ] 4.1 Quick gate per round; full gate once (fmt, clippy `-D warnings`, nextest suite, doc-tests) with no new failures against the baseline.
 - [ ] 4.2 Real session (architect, one block): run goose with a shell command containing a fake key (`echo sk-test-FAKEKEY12345`) and an e-mail address; paste the resulting `audit.jsonl` line into `summary.md`. It shows the command with `[REDACTED]`, the masked e-mail and no fake key.
-- [ ] 4.3 `openspec validate update-audit-redacted-args --strict` passes.
+- [x] 4.3 `openspec validate update-audit-redacted-args --strict` passes.

@@ -31,6 +31,7 @@ struct Patterns {
     header: Regex,
     header_single_quoted: Regex,
     header_double_quoted: Regex,
+    header_escaped: Regex,
     assignment: Regex,
     json_key_escaped: Regex,
     json_key_plain: Regex,
@@ -42,7 +43,9 @@ struct Patterns {
 
 impl Patterns {
     fn compile() -> Result<Self, String> {
-        let value = r#"(?:"(?:\\.|[^"\r\n])+"?|'(?:\\.|[^'\r\n])*'?|\\"(?:\\.|[^"\\\r\n])*\\"?|\\.|[^ \t\r\n;|&"']+)+"#;
+        let value = r#"(?:"(?:\\.|[^"\r\n])+"?|'(?:\\.|[^'\r\n])*'?|\\"(?:\\.|[^"\\\r\n])*\\"?|\\.|[^ \t\r\n;|&"']+|"")+"#;
+        let url_password =
+            r"(?:[^0-9/@ \t\r\n][^/@ \t\r\n]*|[0-9]+(?:[^?#@/ \t\r\n][^/@ \t\r\n?#]*)?)";
         let name = assignment_name_pattern();
         let header_name = header_name_pattern();
         let json_key_name = json_key_name_pattern();
@@ -60,11 +63,12 @@ impl Patterns {
             pem_private_key: compile_pattern(
                 r#"-----BEGIN[ \t]*[A-Za-z0-9 ]*PRIVATE[ \t]+KEY-----[A-Za-z0-9+/=:,.\-_'" \t\r\n\\]*?-----END[ \t]*[A-Za-z0-9 ]*PRIVATE[ \t]+KEY-----"#,
             )?,
-            url_credentials: compile_pattern(
-                r"([A-Za-z][A-Za-z0-9+.-]*://)((?:[^/@ \t\r\n?#:]*:[^/@ \t\r\n]*|[^/@ \t\r\n?#:]+))@",
-            )?,
+            url_credentials: compile_pattern(&format!(
+                r"([A-Za-z][A-Za-z0-9+.-]*://)((?:[^/@ \t\r\n?#:]*:{}|[^/@ \t\r\n?#:]+))@",
+                url_password
+            ))?,
             header: compile_pattern(&format!(
-                r#"({})([ \t]*:[ \t]*)((?:=(?:"[^"\r\n]*"?|'[^'\r\n]*'?)|[^"'\r\n])+)"#,
+                r#"({})([ \t]*:[ \t]*)((?:=(?:"[^"\r\n]*"?|'[^'\r\n]*'?)|[^"'\r\n\\])+)"#,
                 header_name
             ))?,
             header_single_quoted: compile_pattern(&format!(
@@ -72,12 +76,16 @@ impl Patterns {
                 header_name
             ))?,
             header_double_quoted: compile_pattern(&format!(
-                r#"(")({})([ \t]*:[ \t]*)((?:\\.|[^"\\\r\n])*)("?)"#,
+                r#"(^|[^\\])(")({})([ \t]*:[ \t]*)((?:\\.|[^"\\\r\n])*)("?)"#,
+                header_name
+            ))?,
+            header_escaped: compile_pattern(&format!(
+                r#"(\\")({})([ \t]*:[ \t]*)((?:[^"\\]|\\\\(?:\\")?|\\[^"\\])*)(\\"|$)"#,
                 header_name
             ))?,
             assignment: compile_pattern(&format!(r"({name})([ \t]*[=:][ \t]*){value}"))?,
             json_key_escaped: compile_pattern(&format!(
-                r#"(\\")({})(\\")([ \t]*:[ \t]*)(\\")((?:[^"\\]|\\\\(?:\\")?)*)(\\"?)"#,
+                r#"(\\")({})(\\")([ \t]*:[ \t]*)(\\")((?:[^"\\]|\\\\(?:\\")?|\\[^"\\])*)(\\"|$)"#,
                 json_key_name
             ))?,
             json_key_plain: compile_pattern(&format!(
@@ -296,6 +304,11 @@ fn redact_string(string: &str, env_secrets: &[&str], patterns: &Patterns) -> (St
     count += replace_all_count(&patterns.bearer, &mut output, "${1} [REDACTED]");
     count += replace_all_count(&patterns.url_credentials, &mut output, "${1}[REDACTED]@");
     count += replace_all_count(
+        &patterns.header_escaped,
+        &mut output,
+        "${1}${2}${3}[REDACTED]${5}",
+    );
+    count += replace_all_count(
         &patterns.header_single_quoted,
         &mut output,
         "${1}${2}${3}[REDACTED]${5}",
@@ -303,7 +316,7 @@ fn redact_string(string: &str, env_secrets: &[&str], patterns: &Patterns) -> (St
     count += replace_all_count(
         &patterns.header_double_quoted,
         &mut output,
-        "${1}${2}${3}[REDACTED]${5}",
+        "${1}${2}${3}${4}[REDACTED]${6}",
     );
     count += replace_all_count(&patterns.header, &mut output, "${1}${2}[REDACTED]");
     count += replace_all_count(&patterns.assignment, &mut output, "${1}${2}[REDACTED]");
@@ -988,5 +1001,64 @@ mod tests {
         let (out, count) = redact(json!({"v": r#"bash -c "export PASSWORD=\"my long pass\"""#}));
         assert_eq!(out["v"], r#"bash -c "export PASSWORD=[REDACTED]""#);
         assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn json_escaped_value_accepts_any_escape_except_closing_quote() {
+        let (out, count) = redact(json!({"v": r#"{\"password\": \"ab\ncd\", \"user\": \"ana\"}"#}));
+        assert_eq!(
+            out["v"],
+            r#"{\"password\": \"[REDACTED]\", \"user\": \"ana\"}"#
+        );
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn json_escaped_unclosed_value_is_redacted_whole() {
+        let (out, count) = redact(json!({"v": r#"{\"password\": \"hunter2"#}));
+        assert_eq!(out["v"], r#"{\"password\": \"[REDACTED]"#);
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn assignment_with_empty_double_quotes_is_fully_redacted() {
+        let cases = [
+            (r#"password=""abc123"#, "password=[REDACTED]"),
+            (r##"password="""abc123""""##, "password=[REDACTED]"),
+            (r#"password=x""y1z2"#, "password=[REDACTED]"),
+        ];
+        for (input, expected) in cases {
+            let (out, count) = redact(json!({"v": input}));
+            assert_eq!(out["v"], expected, "input: {input}");
+            assert_eq!(count, 1, "input: {input}");
+        }
+    }
+
+    #[test]
+    fn header_inside_escaped_quotes_stops_at_closing_escaped_quote() {
+        let input = r#"bash -c "curl -H \"Cookie: a=b\" https://x; rm -rf /tmp/z""#;
+        let expected = r#"bash -c "curl -H \"Cookie: [REDACTED]\" https://x; rm -rf /tmp/z""#;
+        let (out, count) = redact(json!({"v": input}));
+        assert_eq!(out["v"], expected);
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn url_numeric_port_with_query_or_fragment_is_not_userinfo() {
+        let cases = [
+            (
+                "https://evil.example:443?x=a@b.com",
+                "https://evil.example:443?x=a***@b.com",
+            ),
+            (
+                "https://evil.example:443#a@b.com",
+                "https://evil.example:443#a***@b.com",
+            ),
+        ];
+        for (input, expected) in cases {
+            let (out, count) = redact(json!({"v": input}));
+            assert_eq!(out["v"], expected, "input: {input}");
+            assert_eq!(count, 1, "input: {input}");
+        }
     }
 }
