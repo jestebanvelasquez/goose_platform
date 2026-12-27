@@ -1,0 +1,36 @@
+{
+  "network": {
+    "allowedDomains": [
+      "api.deepseek.com:443",
+      "api.telegram.org:443",
+      "gmailmcp.googleapis.com:443",
+      "calendarmcp.googleapis.com:443",
+      "oauth2.googleapis.com:443",
+      "accounts.google.com:443",
+      "www.googleapis.com:443"
+    ],
+    "deniedDomains": [],
+    "allowLocalBinding": false
+  },
+  "filesystem": {
+    "denyRead": [
+      "~/.ssh",
+      "~/.aws",
+      "~/.gnupg",
+      "~/.config/gcloud",
+      "~/.config/goose",
+      "~/.local/share/goose",
+      "~/code",
+      "~/Documents",
+      "~/Desktop",
+      "~/Downloads"
+    ],
+    "allowRead": [],
+    "allowWrite": [
+      "__MVP_ROOT__"
+    ],
+    "denyWrite": []
+  },
+  "enableWeakerNetworkIsolation": false,
+  "allowAppleEvents": false
+}

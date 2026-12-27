@@ -1,0 +1,108 @@
+# Perfil de goose del asistente MVP. Lo genera mvp/bin/mvp-setup.sh en
+# ~/.goose-mvp/config/config.yaml (GOOSE_PATH_ROOT=~/.goose-mvp).
+# Sin secretos: las claves llegan como variables de entorno desde el llavero.
+
+GOOSE_PROVIDER: custom_deepseek
+GOOSE_MODEL: __GOOSE_MODEL__
+GOOSE_MODE: auto
+GOOSE_MAX_TURNS: 20
+GOOSE_GATEWAY_MAX_TURNS: 8
+GOOSE_TELEMETRY_ENABLED: false
+
+extensions:
+  gmail:
+    enabled: true
+    type: streamable_http
+    name: gmail
+    description: Gmail oficial de Google, solo lectura
+    uri: https://gmailmcp.googleapis.com/mcp/v1
+    timeout: 120
+    env_keys:
+      - GOOGLE_MCP_CLIENT_ID
+    client_id: ${GOOGLE_MCP_CLIENT_ID}
+    client_secret_key: GOOGLE_MCP_CLIENT_SECRET
+    scopes:
+      - https://www.googleapis.com/auth/gmail.readonly
+    # Google publica también herramientas de escritura (send_message, forward,
+    # trash, ...). Los permisos de solo lectura las harían fallar; además aquí
+    # solo se exponen al modelo las de lectura.
+    available_tools:
+      - search_threads
+      - get_thread
+      - get_message
+      - list_labels
+  calendar:
+    enabled: true
+    type: streamable_http
+    name: calendar
+    description: Google Calendar oficial, solo lectura
+    uri: https://calendarmcp.googleapis.com/mcp/v1
+    timeout: 120
+    env_keys:
+      - GOOGLE_MCP_CLIENT_ID
+    client_id: ${GOOGLE_MCP_CLIENT_ID}
+    client_secret_key: GOOGLE_MCP_CLIENT_SECRET
+    scopes:
+      - https://www.googleapis.com/auth/calendar.calendarlist.readonly
+      - https://www.googleapis.com/auth/calendar.events.readonly
+      - https://www.googleapis.com/auth/calendar.events.freebusy
+    available_tools:
+      - list_calendars
+      - list_events
+      - get_event
+      - search_events
+      - suggest_time
+
+  # Extensiones de plataforma de goose: todas apagadas. Sin developer no hay
+  # shell ni escritura de archivos; sin extensionmanager el modelo no puede
+  # agregar extensiones; sin summon/analyze no lee agentes ni archivos locales.
+  developer:
+    enabled: false
+    type: platform
+    name: developer
+  extensionmanager:
+    enabled: false
+    type: platform
+    name: Extension Manager
+  summon:
+    enabled: false
+    type: platform
+    name: summon
+  analyze:
+    enabled: false
+    type: platform
+    name: analyze
+  apps:
+    enabled: false
+    type: platform
+    name: apps
+  scheduler:
+    enabled: false
+    type: platform
+    name: scheduler
+  tom:
+    enabled: false
+    type: platform
+    name: tom
+  todo:
+    enabled: false
+    type: platform
+    name: todo
+  chatrecall:
+    enabled: false
+    type: platform
+    name: chatrecall
+  summarize:
+    enabled: false
+    type: platform
+    name: summarize
+  code_execution:
+    enabled: false
+    type: platform
+    name: code_execution
+
+gateway_configs:
+  - gateway_type: telegram
+    max_sessions: 0
+    allowed_user_ids:
+      - "__TELEGRAM_USER_ID__"
