@@ -112,3 +112,111 @@ Las reglas y escenarios tienen implementación y pruebas directas. Detecté una 
 
 Sin incumplimientos confirmados. Defectos bajos no bloqueantes. **4.3 queda no verificado, no contado como FAIL.**
 
+## Evaluación 2026-12-27 13:55:29
+
+[0m
+> plan · kimi-k3.1-pro
+Verificaré implementación, especificación, pruebas, documentación y 13 citas de código; solo lectura.
+[0m→ [0mRead crates/goose/src/security/audit_inspector.rs [90m[offset=1, limit=650][0m
+[0m→ [0mRead crates/goose/src/security/audit_redact.rs [90m[offset=1, limit=1100][0m
+[0m→ [0mRead crates/goose/src/tool_inspection.rs [90m[offset=1, limit=400][0m
+[0m→ [0mRead docs/threat-model.md [90m[offset=450, limit=220][0m
+[0m→ [0mRead openspec/changes/update-audit-redacted-args/tasks.md [90m[offset=1, limit=100][0m
+[0m→ [0mRead docs/threat-model.md [90m[offset=145, limit=180][0m
+[0m→ [0mRead openspec/specs/tool-call-audit/spec.md [90m[offset=1, limit=200][0m
+[0m→ [0mRead openspec/changes/update-audit-redacted-args/summary.md [90m[offset=1, limit=120][0m
+> plan · kimi-k3.1-pro
+[0m→ [0mRead crates/goose/src/security/scanner.rs [90m[offset=360, limit=85][0m
+[0m→ [0mRead crates/goose/src/security/adversary_inspector.rs [90m[offset=1, limit=270][0m
+[0m→ [0mRead crates/goose/src/security/egress_inspector.rs [90m[offset=300, limit=110][0m
+[0m→ [0mRead crates/goose/src/security/security_inspector.rs [90m[offset=1, limit=120][0m
+[0m→ [0mRead crates/goose/src/security/mod.rs [90m[offset=1, limit=230][0m
+[0m→ [0mRead crates/goose/src/security/scanner.rs [90m[offset=115, limit=45][0m
+[0m→ [0mRead crates/goose/src/agents/services.rs [90m[offset=740, limit=70][0m
+[0m→ [0mRead crates/goose/src/security/adversary_inspector.rs [90m[offset=340, limit=150][0m
+[0m→ [0mRead crates/goose/src/config/paths.rs [90m[offset=1, limit=90][0m
+[0m→ [0mRead crates/goose/src/agents/state_machine/tool_approval.rs [90m[offset=1, limit=155][0m
+La implementación y las pruebas principales están presentes. Revisaré ahora las citas del modelo de amenazas, la prioridad de `Deny` y posibles restos de la documentación anterior.
+[0m→ [0mRead crates/goose/src/security/mod.rs [90m[offset=230, limit=160][0m
+[0m✱ [0mGrep "\(\?i\)|\\w|\\s|\\d" [90min crates/goose/src/security/audit_redact.rs · 0 matches[0m
+[0m✱ [0mGrep "records.*(only|hash)|only.*hash|request hashes|hashed|cannot write|raw arguments|never written" [90min docs/threat-model.md · 7 matches[0m
+[0m✱ [0mGrep "D-NN|2026-12-xx|\?i" [90min openspec/changes/update-audit-redacted-args · 10 matches[0m
+> plan · kimi-k3.1-pro
+## Requisitos
+
+| Requisito | Veredicto | Evidencia |
+|---|---|---|
+| Audit line format | **PASS** | Hash compacto del original antes de redactar; `args`, `redactions` y JSONL: `audit_inspector.rs:129-175`. |
+| Raw arguments are never written — **REMOVED** | **PASS** | Retirada justificada; migración compatible: lectores ignoran campos nuevos y líneas antiguas conservan `args_sha256`. |
+| Secret-named fields are redacted | **PASS** | Normalización, recursión y preservación de no strings: `audit_redact.rs:200-278,376-385`. |
+| Secret values are redacted inside strings | **PASS** | Entorno y formatos D-C aplicados antes de escribir: `audit_redact.rs:280-330`. |
+| E-mail addresses are masked | **PASS** | Conserva inicial y dominio: `audit_redact.rs:104-106,325`. |
+| Long values are truncated | **PASS** | Truncamiento posterior a redacción, por caracteres: `audit_redact.rs:327,367-374`. |
+| Fail closed when redaction cannot run | **PASS** | `Ok + Deny` para todo el lote, log de error y retorno antes de escribir: `audit_inspector.rs:140-154`. |
+
+## Escenarios
+
+| Escenario | Veredicto | Evidencia |
+|---|---|---|
+| Fields present and parseable | **PASS** | Campos, RFC 3339, hash hexadecimal y argumentos comprobados: `audit_inspector.rs:263-302`. |
+| Same arguments give the same hash | **PASS** | Igualdad verificada: `audit_inspector.rs:304-339`. |
+| Malformed tool request is still recorded | **PASS** | Cuatro campos `null`: `audit_inspector.rs:430-451`. |
+| Secret-named key is redacted | **PASS** | `Authorization`, URL y `max_tokens`: `audit_inspector.rs:453-483`. |
+| Secret-looking argument is redacted, the rest is kept | **PASS** | `echo [REDACTED]`, una redacción, secreto ausente: `audit_inspector.rs:304-339`. |
+| Environment secret value is redacted | **PASS** | Variable configurada/eliminada dentro de prueba serializada: `audit_inspector.rs:485-514`. |
+| Private key block is redacted | **PASS** | OPENSSH/RSA y cuerpo completo: `audit_redact.rs:455-472,664-678`. |
+| E-mail address is masked | **PASS** | `j***@example.com`, cuenta 1: `audit_redact.rs:548-560`. |
+| Long value is truncated | **PASS** | 2.500→2.000 + marcador de 500; hash calculado antes: `audit_redact.rs:562-577`; `audit_inspector.rs:136-140`. |
+| Redaction failure denies the request | **PASS** | Redactor fallido inyectado, dos `Deny`, archivo inexistente: `audit_inspector.rs:516-542`. |
+
+**Resultado:** 7/7 requisitos y 10/10 escenarios **PASS**.
+
+## Tareas
+
+| Tarea | Veredicto | Nota |
+|---|---|---|
+| 1.1 | **PASS** | Features y elección sintáctica documentadas: `summary.md:3-28`; patrones ASCII conformes. |
+| 1.2 | **PASS** | Módulo declarado; `Lazy`, propagación de error y orden D-C presentes. |
+| 1.3 | **PASS** | Positivos/negativos, recursión, arrays, truncamiento y compilación cubiertos. |
+| 2.1 | **PASS** | Entorno una vez por llamada; hash original; campos nuevos y nulos correctos. |
+| 2.2 | **PASS** | Denegación completa antes de `write_batch`. |
+| 2.3 | **PASS** | Reemplazo, actualizaciones y tres pruebas nuevas presentes. |
+| 3.1 | **PASS** | Tabla, límites 1–3, fail-closed, riesgos y changelog actualizados. No quedan afirmaciones hash-only obsoletas. |
+| 3.2 | **N/A** | Expresamente diferida al archivado; Purpose actual todavía anterior, como corresponde. |
+| 4.1 | **PASS** | Gate `full`: fmt/clippy PASS; suite completa; **0 fallos nuevos**. Los 25 fallos pertenecen al baseline. |
+| 4.2 | **N/A** | Verificación real asignada al arquitecto. |
+| 4.3 | **PASS** | Salida strict satisfactoria registrada en `summary.md:32`; no reejecutada durante esta revisión. |
+
+## Citas de código comprobadas
+
+| # | Cita / afirmación | ¿Respalda? |
+|---:|---|---|
+| 1 | `audit_inspector.rs::AuditInspector::inspect`: argumentos redactados, hash original y fail-closed | **Sí.** Hash antes del redactor; escritura posterior; `Deny` en error: líneas 122-187. |
+| 2 | `audit_redact.rs::redact_args`: orden D-C y error de compilación propagado | **Sí.** `Lazy<Result<...>>`, propagación y recorrido recursivo: líneas 180-250,280-330. |
+| 3 | `services.rs::StateMachineServices::create_tool_inspection_manager`: `audit` primero y registro incondicional | **Sí.** `AuditInspector::new()` primero; egress/security/adversary después: líneas 759-787. |
+| 4 | `scanner.rs::PromptInjectionScanner::analyze_tool_call_with_context`: solo `shell`, retorno `scanned:false` | **Sí.** Retorno temprano y comparación literal: líneas 132-144,424-426. |
+| 5 | `scanner.rs::PromptInjectionScanner::extract_user_messages`: solo texto de usuario; omite `ToolResponse` | **Sí.** Filtra rol efectivo y extrae únicamente `MessageContent::Text`: líneas 378-400. |
+| 6 | `security/mod.rs::SecurityManager::analyze_tool_requests`: vacío si deshabilitado; resultados solo maliciosos | **Sí.** Retorno vacío en 84-90; `push` únicamente dentro de `is_malicious` en 160-187. |
+| 7 | `security_inspector.rs::SecurityInspector::inspect`: llamada segura no produce `InspectionResult` | **Sí**, junto con el manager: transforma solo los `SecurityResult` recibidos, líneas 59-82. |
+| 8 | `security/mod.rs::{get_override,is_prompt_injection_detection_enabled}`: override literal prioritario y fallback `false` | **Sí.** Solo acepta `true`/`false`; prioridad y default correctos: líneas 19-25,48-57. |
+| 9 | `egress_inspector.rs::EgressInspector::inspect`: sin destino no emite; con destino registra y devuelve `Allow` | **Sí.** `continue` sin destinos y `Allow` posterior: líneas 317-387. |
+| 10 | `adversary_inspector.rs::{DEFAULT_TOOLS,should_review,inspect}`: default `shell`, filtrado y `Deny`/`Allow`/fail-open | **Sí.** Líneas 14,177-183,364-469. |
+| 11 | `adversary_inspector.rs::{extract_original_task,extract_recent_user_messages}`: texto User, tarea original y últimos cuatro | **Sí.** Solo `MessageContent::Text`; límite 4 y reversa cronológica: líneas 201-247. |
+| 12 | `adversary_inspector.rs::get_config` + `paths.rs::Paths::config_dir`: activación mediante `<config_dir>/adversary.md` | **Sí.** Construcción y comprobación de ruta: `adversary_inspector.rs:84-117,360-362`; `paths.rs:48-50`. |
+| 13 | `tool_approval.rs::GooseToolApproval::check`: inspección de solicitudes, no resultados | **Sí.** Recibe solicitudes, ejecuta inspectores y traduce `denied` a `ApprovalDecision::Deny`: líneas 43-129. |
+| 14 | `tool_inspection.rs::apply_inspection_results_to_permissions`: `Deny` prevalece sobre otras decisiones | **Sí.** Elimina de aprobadas/pendientes y añade a denegadas; `Allow` no revierte: líneas 193-257. |
+
+**14/14 citas respaldan la afirmación asociada.**
+
+## Defectos
+
+**Altos/medios:** ninguno.
+
+**Bajos:**
+
+1. **Trazabilidad provisional:** `proposal.md:14` y `specs/tool-call-audit/spec.md:21` conservan **D-NN** en lugar del identificador definitivo. Sin efecto funcional ni sobre validez strict.
+
+# Veredicto final: **PASS**
+
+Todos los requisitos y escenarios cumplen. Tareas del evaluador satisfechas; 3.2 y 4.2 correctamente **N/A**. Solo un defecto documental bajo, no bloqueante.
+
