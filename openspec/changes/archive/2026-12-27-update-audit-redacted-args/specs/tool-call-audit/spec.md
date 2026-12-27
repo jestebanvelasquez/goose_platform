@@ -1,0 +1,67 @@
+## MODIFIED Requirements
+
+### Requirement: Audit line format
+Each audit line SHALL be a single JSON object terminated by a newline with at least the fields `ts` (RFC 3339 UTC timestamp), `session_id`, `tool_request_id`, `tool_name`, `args_sha256` (lowercase hex SHA-256 of the original tool arguments serialized as compact JSON, computed before redaction), `args` (the tool arguments as a JSON object after redaction) and `redactions` (the number of values masked in `args`).
+
+#### Scenario: Fields present and parseable
+- **WHEN** a tool request for tool `developer__shell` with arguments `{"command":"ls"}` is recorded in session `s1`
+- **THEN** the new line parses as JSON with `session_id` = `s1`, `tool_name` = `developer__shell`, a valid RFC 3339 `ts`, the request's id in `tool_request_id`, a 64-character hex `args_sha256`, `args` = `{"command":"ls"}` and `redactions` = 0
+
+#### Scenario: Same arguments give the same hash
+- **WHEN** two tool requests carry identical arguments
+- **THEN** both lines have the same `args_sha256`
+
+#### Scenario: Malformed tool request is still recorded
+- **WHEN** a tool request's call could not be parsed (no tool name or arguments available)
+- **THEN** a line is still written with `tool_request_id` set and `tool_name`, `args_sha256`, `args` and `redactions` set to `null`
+
+## REMOVED Requirements
+
+### Requirement: Raw arguments are never written
+**Reason**: Replaced by redacted full arguments, following the OWASP MCP Security Cheat Sheet §10 ("Log all MCP tool invocations with full parameters" and "Redact secrets and PII from logs"); decision D-48 replaces D-26.
+**Migration**: Lines written before this change contain only `args_sha256`; readers SHALL treat a missing `args` field as a line recorded before this change.
+
+## ADDED Requirements
+
+### Requirement: Secret-named fields are redacted
+Before an audit line is written, every string inside the value of an object key, at any depth, whose normalized name (lowercase, `-` and `_` removed) contains `password`, `passwd`, `secret`, `token`, `apikey`, `authorization`, `cookie`, `credential`, `privatekey`, `accesskey` or `sessionkey` SHALL be replaced by `[REDACTED]` in `args`. Non-string values SHALL be kept unchanged.
+
+#### Scenario: Secret-named key is redacted
+- **WHEN** a tool request has arguments `{"url":"https://api.example.com","headers":{"Authorization":"Bearer abc123def456"},"max_tokens":1000}`
+- **THEN** `args.headers.Authorization` is `[REDACTED]`, `args.url` is unchanged, `args.max_tokens` is 1000, and the line does not contain `abc123def456`
+
+### Requirement: Secret values are redacted inside strings
+Before an audit line is written, the system SHALL replace with `[REDACTED]`, inside every string of `args`, the exact values (8 characters or longer) of secret-named environment variables and every match of the known secret formats of design D-C. The raw value of a redacted secret SHALL NOT appear anywhere in the audit file.
+
+#### Scenario: Secret-looking argument is redacted, the rest is kept
+- **WHEN** a tool request has arguments `{"command":"echo sk-test-SECRET123"}`
+- **THEN** the written line does not contain `sk-test-SECRET123`, `args.command` contains `echo` and `[REDACTED]`, and `redactions` is 1
+
+#### Scenario: Environment secret value is redacted
+- **WHEN** the environment variable `DEEPSEEK_API_KEY` is `ds-0123456789abcdef` and a tool request has arguments `{"command":"curl -H 'x: ds-0123456789abcdef' https://example.com"}`
+- **THEN** the line does not contain `ds-0123456789abcdef` and `args.command` contains `[REDACTED]`
+
+#### Scenario: Private key block is redacted
+- **WHEN** a tool request writes a file whose content contains a block from `-----BEGIN OPENSSH PRIVATE KEY-----` to `-----END OPENSSH PRIVATE KEY-----`
+- **THEN** the line contains `[REDACTED]` in place of the whole block and none of the block's base64 body
+
+### Requirement: E-mail addresses are masked
+Before an audit line is written, every e-mail address inside a string of `args` SHALL be replaced by its first character, `***`, `@` and its full domain.
+
+#### Scenario: E-mail address is masked
+- **WHEN** a tool request has arguments `{"to":"jane.doe@example.com"}`
+- **THEN** `args.to` is `j***@example.com` and `redactions` is 1
+
+### Requirement: Long values are truncated
+After redaction, any string in `args` longer than 2,000 characters SHALL keep its first 2,000 characters followed by a marker stating how many characters were removed.
+
+#### Scenario: Long value is truncated
+- **WHEN** a tool request has a string argument of 2,500 characters with no secrets
+- **THEN** the recorded value keeps the first 2,000 characters followed by a marker stating 500 characters were truncated, and `args_sha256` is the hash of the full original arguments
+
+### Requirement: Fail closed when redaction cannot run
+If the redaction step cannot run for a batch of tool requests, the system SHALL deny every request in that batch, write nothing for it, and emit an error-level log event, regardless of goose mode and of other inspectors' decisions.
+
+#### Scenario: Redaction failure denies the request
+- **WHEN** the redaction step cannot run for a batch
+- **THEN** the audit's decision for every tool request in that batch is Deny with a reason stating the audit record could not be produced, and nothing is written for that batch
