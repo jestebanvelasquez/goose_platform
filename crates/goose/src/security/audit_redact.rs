@@ -34,6 +34,7 @@ struct Patterns {
     assignment: Regex,
     json_key_escaped: Regex,
     json_key_plain: Regex,
+    json_key_single: Regex,
     cli_flag: Regex,
     cli_flag_name: Regex,
     email: Regex,
@@ -41,7 +42,7 @@ struct Patterns {
 
 impl Patterns {
     fn compile() -> Result<Self, String> {
-        let value = r#"(?:"(?:\\.|[^"\r\n])*"?|'(?:\\.|[^'\r\n])*'?|\\.|[^ \t\r\n;|&"']+)+"#;
+        let value = r#"(?:"(?:\\.|[^"\r\n])+"?|'(?:\\.|[^'\r\n])*'?|\\"(?:\\.|[^"\\\r\n])*\\"?|\\.|[^ \t\r\n;|&"']+)+"#;
         let name = assignment_name_pattern();
         let header_name = header_name_pattern();
         let json_key_name = json_key_name_pattern();
@@ -59,23 +60,32 @@ impl Patterns {
             pem_private_key: compile_pattern(
                 r#"-----BEGIN[ \t]*[A-Za-z0-9 ]*PRIVATE[ \t]+KEY-----[A-Za-z0-9+/=:,.\-_'" \t\r\n\\]*?-----END[ \t]*[A-Za-z0-9 ]*PRIVATE[ \t]+KEY-----"#,
             )?,
-            url_credentials: compile_pattern(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/@ \t\r\n?#]+@")?,
-            header: compile_pattern(&format!(r#"({})([ \t]*:[ \t]*)([^"'\r\n]+)"#, header_name))?,
+            url_credentials: compile_pattern(
+                r"([A-Za-z][A-Za-z0-9+.-]*://)((?:[^/@ \t\r\n?#:]*:[^/@ \t\r\n]*|[^/@ \t\r\n?#:]+))@",
+            )?,
+            header: compile_pattern(&format!(
+                r#"({})([ \t]*:[ \t]*)((?:=(?:"[^"\r\n]*"?|'[^'\r\n]*'?)|[^"'\r\n])+)"#,
+                header_name
+            ))?,
             header_single_quoted: compile_pattern(&format!(
                 r#"(')({})([ \t]*:[ \t]*)([^'\r\n]*)('?)"#,
                 header_name
             ))?,
             header_double_quoted: compile_pattern(&format!(
-                r#"(")({})([ \t]*:[ \t]*)([^"\r\n]*)("?)"#,
+                r#"(")({})([ \t]*:[ \t]*)((?:\\.|[^"\\\r\n])*)("?)"#,
                 header_name
             ))?,
             assignment: compile_pattern(&format!(r"({name})([ \t]*[=:][ \t]*){value}"))?,
             json_key_escaped: compile_pattern(&format!(
-                r#"(\\")({})(\\")([ \t]*:[ \t]*)(\\")((?:[^"\\]|\\.)*?)(\\")([,}}]|\z)"#,
+                r#"(\\")({})(\\")([ \t]*:[ \t]*)(\\")((?:[^"\\]|\\\\(?:\\")?)*)(\\"?)"#,
                 json_key_name
             ))?,
             json_key_plain: compile_pattern(&format!(
-                r#"(")({})(")([ \t]*:[ \t]*)(")((?:[^"\\]|\\.)*?)(")([,}}]|\z)"#,
+                r#"(")({})(")([ \t]*:[ \t]*)(")((?:[^"\\]|\\.)*)("?)"#,
+                json_key_name
+            ))?,
+            json_key_single: compile_pattern(&format!(
+                r#"(')({})(')([ \t]*:[ \t]*)(')((?:[^'\\]|\\.)*)('?)"#,
                 json_key_name
             ))?,
             cli_flag: compile_pattern(&format!(
@@ -321,15 +331,19 @@ fn replace_all_count(pattern: &Regex, output: &mut String, replacement: &str) ->
 
 fn redact_json_keys(patterns: &Patterns, output: &mut String) -> usize {
     let mut count = 0;
-    for pattern in [&patterns.json_key_escaped, &patterns.json_key_plain] {
+    for pattern in [
+        &patterns.json_key_escaped,
+        &patterns.json_key_plain,
+        &patterns.json_key_single,
+    ] {
         let replaced = pattern.replace_all(output.as_str(), |caps: &Captures| {
             let matched = caps.get(0).map(|m| m.as_str()).unwrap_or("");
             if !matched.contains("[REDACTED]") {
                 count += 1;
             }
             format!(
-                "{}{}{}{}{}[REDACTED]{}{}",
-                &caps[1], &caps[2], &caps[3], &caps[4], &caps[5], &caps[7], &caps[8]
+                "{}{}{}{}{}[REDACTED]{}",
+                &caps[1], &caps[2], &caps[3], &caps[4], &caps[5], &caps[7]
             )
         });
         *output = replaced.into_owned();
@@ -903,6 +917,76 @@ mod tests {
     fn header_after_double_quote_extends_to_same_quote() {
         let (out, count) = redact(json!({"v": r#"curl -H "Cookie: a='b'; sid=abc123" https://x"#}));
         assert_eq!(out["v"], r#"curl -H "Cookie: [REDACTED]" https://x"#);
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn json_in_string_suffixes_after_closing_quote_are_redacted() {
+        let cases = [
+            (
+                "{\n  \"password\": \"hunter2\"\n}",
+                "{\n  \"password\": \"[REDACTED]\"\n}",
+            ),
+            (
+                "{\"password\": \"hunter2\" }",
+                "{\"password\": \"[REDACTED]\" }",
+            ),
+            ("[\"token\": \"x1y2\"]", "[\"token\": \"[REDACTED]\"]"),
+        ];
+        for (input, expected) in cases {
+            let (out, count) = redact(json!({"v": input}));
+            assert_eq!(out["v"], expected, "input: {input}");
+            assert_eq!(count, 1, "input: {input}");
+        }
+    }
+
+    #[test]
+    fn json_in_string_single_quoted_dict_is_redacted() {
+        let (out, count) = redact(json!({"v": r"{'password': 'hunter2', 'user': 'ana'}"}));
+        assert_eq!(out["v"], r"{'password': '[REDACTED]', 'user': 'ana'}");
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn header_with_quoted_params_is_redacted() {
+        let cases = [
+            (
+                "Authorization: Token token=\"abc123\"",
+                "Authorization: [REDACTED]",
+            ),
+            (
+                "Authorization: Digest username=\"u\", response=\"abc123\"",
+                "Authorization: [REDACTED]",
+            ),
+            ("Cookie: sid=\"abc123\"; b=2", "Cookie: [REDACTED]"),
+        ];
+        for (input, expected) in cases {
+            let (out, count) = redact(json!({"v": input}));
+            assert_eq!(out["v"], expected, "input: {input}");
+            assert_eq!(count, 1, "input: {input}");
+        }
+    }
+
+    #[test]
+    fn header_after_double_quote_with_escaped_quotes_is_redacted() {
+        let (out, count) = redact(
+            json!({"v": r#"curl -H "Authorization: Digest response=\"abc123\"" https://x"#}),
+        );
+        assert_eq!(out["v"], r#"curl -H "Authorization: [REDACTED]" https://x"#);
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn url_credentials_with_hash_or_question_in_password_are_redacted() {
+        let (out, count) = redact(json!({"v": "postgres://user:p#ss?w@host/db"}));
+        assert_eq!(out["v"], "postgres://[REDACTED]@host/db");
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn assignment_with_escaped_quotes_and_spaces_is_redacted() {
+        let (out, count) = redact(json!({"v": r#"bash -c "export PASSWORD=\"my long pass\"""#}));
+        assert_eq!(out["v"], r#"bash -c "export PASSWORD=[REDACTED]""#);
         assert_eq!(count, 1);
     }
 }
