@@ -30,5 +30,10 @@ regex.
 ## Verification
 
 - 4.3 (2026-12-27): `openspec validate update-audit-redacted-args --strict` prints "Change 'update-audit-redacted-args' is valid".
+- 4.2 (2026-12-27): real session run by the architect outside the sandbox with `./target/debug/goose` of this branch,
+  asking for `echo` with the fake key of the task and a sample e-mail address. New line in `~/.local/state/goose/audit.jsonl`:
+  `"tool_name":"shell"`, `"args":{"command":"echo [REDACTED] j***@example.com"}`, `"redactions":2`, `args_sha256` present.
+  `grep -c` of the fake key and of the full e-mail in the file = 0; the two lines written before this change are
+  intact; file mode 0600. **PASS**.
 - Known limits (best-effort, see design Risks): a URL password that starts with digits and contains a raw `?` or `#` is
   not recognised, because `host:443?x=a@b` must stay visible.

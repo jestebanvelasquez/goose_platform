@@ -11,7 +11,7 @@ v1 flags the audit as weak for repudiation (`docs/threat-model.md`, boundaries 1
 The OWASP MCP Security Cheat Sheet, section 10 "Monitoring, Logging & Auditing", which is the
 source specific to agent tool calls, says: "Log all MCP tool invocations with full parameters,
 user context, and timestamps" and "Redact secrets and PII from logs". The architect decided on
-2026-12-22 to follow it (decision D-NN, replaces D-26; ADR-002 consequences).
+2026-12-22 to follow it (decision D-48, replaces D-26; ADR-002 consequences).
 
 ## What Changes
 

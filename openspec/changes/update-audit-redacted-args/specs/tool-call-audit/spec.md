@@ -18,7 +18,7 @@ Each audit line SHALL be a single JSON object terminated by a newline with at le
 ## REMOVED Requirements
 
 ### Requirement: Raw arguments are never written
-**Reason**: Replaced by redacted full arguments, following the OWASP MCP Security Cheat Sheet §10 ("Log all MCP tool invocations with full parameters" and "Redact secrets and PII from logs"); decision D-NN replaces D-26.
+**Reason**: Replaced by redacted full arguments, following the OWASP MCP Security Cheat Sheet §10 ("Log all MCP tool invocations with full parameters" and "Redact secrets and PII from logs"); decision D-48 replaces D-26.
 **Migration**: Lines written before this change contain only `args_sha256`; readers SHALL treat a missing `args` field as a line recorded before this change.
 
 ## ADDED Requirements
