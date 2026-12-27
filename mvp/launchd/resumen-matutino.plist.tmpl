@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.asistente.mvp.resumen-matutino</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__MVP_DIR__/bin/mvp-resumen.sh</string>
+    <string>resumen-matutino</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__PATH__</string>
+    <key>MVP_ROOT</key>
+    <string>__MVP_ROOT__</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>7</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__MVP_ROOT__/logs/launchd-resumen-matutino.out</string>
+  <key>StandardErrorPath</key>
+  <string>__MVP_ROOT__/logs/launchd-resumen-matutino.err</string>
+</dict>
+</plist>
