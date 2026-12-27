@@ -30,3 +30,14 @@ Found and fixed during the checks:
 - Read checks: Linux masks a denied folder as empty instead of failing `ls`; the check now asserts "no files visible", which holds on both systems.
 
 Not checkable here (day 2 on the Mac): seatbelt behaviour, keychain inside `srt`, Google login and token refresh, the Telegram gateway, a real summary.
+
+## Review after F0 closed (2026-12-27)
+
+`platform` at `31dac63` merged into the branch; compared with D-47 to D-51 and `08-cierre-f0.md`.
+
+| Finding | Change |
+|---|---|
+| `mvp-setup.sh` defaulted to `goose` from `PATH`, which on the architect's Mac is an old build without the audit | defaults to the `goose-platform` copy; fails if it is missing instead of falling back to `PATH` |
+| The audit now stores redacted arguments (D-48), so mail and calendar queries reach `audit.jsonl` | documented in `LEEME.md` |
+| Friction-log location and review date changed (D-51) | updated in `LEEME.md` |
+| `trustd` accepted for `goose-platform` in cloud mode only (D-50) | no change; needs the architect's decision for the MVP |

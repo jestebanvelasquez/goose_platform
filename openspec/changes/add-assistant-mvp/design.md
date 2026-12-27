@@ -2,7 +2,7 @@
 
 ## Context
 
-- `platform` at `eb0e090` (2026-12-26) already contains the upstream code the MVP relies on:
+- `platform` at `31dac63` (2026-12-27, F0 closed) already contains the upstream code the MVP relies on:
   - `crates/oi-kit-agent/src/extension.rs::ExtensionConfig::StreamableHttp` with `client_id` (supports `${VAR}`), `client_secret_key` (resolved from env or the secret store) and `scopes`.
   - `crates/goose/src/oauth/mod.rs`: loopback callback on `127.0.0.1`, port from `GOOSE_OAUTH_CALLBACK_PORT` (random when unset), browser opened with `webbrowser::open`.
   - `crates/goose/src/config/paths.rs::Paths`: `GOOSE_PATH_ROOT` moves config, data and state under one folder.
@@ -47,14 +47,14 @@ Hard stop = prepaid balance at DeepSeek. Soft stops = `max_turns` in each recipe
 ## Open questions (architect decides; recommended option first)
 
 - **Q1 Google OAuth client type.** (a) Desktop app client (Google allows any loopback port for installed apps; nothing to register) *(recommended)*; (b) Web application client with redirect `http://127.0.0.1:8765/oauth_callback` (what the guide pre-selects for Claude/Antigravity).
-- **Q2 goose binary.** (a) The fork's release build (`cargo build --release -p goose-cli` on `platform`; keeps the audit inspector) *(recommended)*; (b) the upstream release binary (faster to get, no audit log).
+- **Q2 goose binary.** (a) The fork's release build, by default the copy installed by `goose-platform` (D-50) in `~/.local/share/goose-platform/goose`; keeps the audit inspector with redacted arguments (D-48) *(recommended)*; (b) the upstream release binary (faster to get, no audit log).
 - **Q3 Where tokens live if the keychain fails inside `srt`.** (a) Keep the keychain and allow the extra Mach service the violation log names *(recommended)*; (b) `GOOSE_DISABLE_KEYRING=1` with `~/.goose-mvp/config/secrets.yaml` (mode 600, readable by the sandboxed process).
 
 ## Risks / Trade-offs
 
 - [Telegram gateway is experimental upstream] → it is optional for the morning summary (push path does not depend on it); friction-log records failures.
 - [OAuth refresh or Google MCP elicitation fails inside `srt`] → day-2 check; fallback is to widen only the named host or Mach service, never to drop `srt`.
-- [rustls/TLS needs `trustd.agent` on macOS] → if TLS fails inside `srt`, set `enableWeakerNetworkIsolation: true` (documented exfiltration vector through trustd; accepted only with the architect's OK).
+- [rustls/TLS needs `trustd.agent` on macOS] → if TLS fails inside `srt`, set `enableWeakerNetworkIsolation: true` (documented exfiltration vector through trustd; accepted only with the architect's OK). D-50 accepted this risk for `goose-platform` in cloud mode, not for the MVP; the MVP stays at `false` until he decides.
 - [Prompt injection in mail alters the summary] → accepted; recipes tell the model mail is data and to flag suspicious mail; the manual injection test measures it.
 - [Mac asleep at 07:00] → launchd runs the job at wake; VM later.
 - [`srt` is a "beta research preview"] → pinned version; sandbox check before each upgrade.

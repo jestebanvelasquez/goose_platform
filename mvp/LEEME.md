@@ -48,14 +48,26 @@ datos a ningún sitio fuera de una lista corta de dominios. Diseño y decisiones
 ### 3. Lo que tiene que estar instalado
 
 - `srt`: `npm install -g @anthropic-ai/sandbox-runtime@0.0.84` (instálalo tú, fuera de cualquier sandbox).
-- Un binario de goose. Recomendado: el de tu fork (`cargo build --release -p goose-cli` en `platform`,
-  queda en `target/release/goose`). Alternativa más rápida: la versión oficial de goose.
+- El goose de tu fork. Si ya instalaste `goose-platform` (D-50), no tienes que compilar nada: el instalador usa
+  esa copia (`~/.local/share/goose-platform/goose`). Si no, compílalo con `cargo build --release -p goose-cli`
+  e instala con `GOOSE_BIN=target/release/goose mvp/bin/mvp-setup.sh`. No uses el `goose` de tu
+  PATH si es una instalación vieja: no tiene el audit.
 - La clave de DeepSeek con saldo prepago (el saldo es el tope de gasto).
 
-## Instalación (en Terminal, desde esta rama)
+## Instalación (en Terminal)
+
+Primero, una copia de esta rama en su propia carpeta. Así no cambias de rama en `goose-platform`, donde trabaja la fábrica:
 
 ```bash
-GOOSE_BIN=/ruta/a/goose mvp/bin/mvp-setup.sh   # pide las 4 claves y tu id de Telegram
+cd ~/code/a2a/h-e-owner/goose-platform && git fetch origin asistente_mvp
+git worktree add -b asistente_mvp ../asistente-mvp origin/asistente_mvp
+cd ../asistente-mvp
+```
+
+Desde ahí:
+
+```bash
+mvp/bin/mvp-setup.sh                           # pide las 4 claves y tu id de Telegram
 mvp/bin/mvp-login-google.sh                    # autoriza Gmail y Calendar; luego /exit
 mvp/pruebas/verificar-sandbox.sh               # todo debe salir OK
 mvp/bin/mvp-resumen.sh resumen-matutino        # prueba: te llega el resumen a Telegram
@@ -68,13 +80,17 @@ Después, la prueba de inyección: `mvp/pruebas/prueba-inyeccion-correo.md`.
 ## Uso diario
 
 - Pregúntale por Telegram. Cada pregunta tiene un tope de 8 pasos del modelo.
-- Cada fricción, al friction-log de F0 (`f0-cierre/uso-diario/friction-log.md`), o escribe "fricción: …" en el chat del proyecto.
-- Registros: `~/.goose-mvp/logs/`. Estado de los servicios: `mvp/bin/mvp-launchd.sh status`.
+- Cada fricción, escribe "fricción: …" en el chat del proyecto y se anota en `docs/friction-log.md`. El uso del MVP
+  cuenta para las dos semanas de uso diario que quedaron abiertas al cerrar F0; se revisan el 10 ene 2027 (D-51).
+- Registros: `~/.goose-mvp/logs/`. Audit de cada herramienta que usa: `~/.goose-mvp/state/audit.jsonl`. Estado de los servicios: `mvp/bin/mvp-launchd.sh status`.
 
 ## Qué no protege (léelo)
 
 - **Un correo malicioso puede ensuciar el resumen** (omitir algo, inventar urgencias). No puede sacar
   datos ni actuar, pero no te fíes a ciegas de un "no hay nada importante".
+- **El audit guarda lo que el asistente busca** en tu correo y calendario (los argumentos de cada herramienta, no los
+  correos). Las claves salen como `[REDACTED]` y los correos como `j***@dominio`, pero el resto del texto queda en
+  tu Mac, en un archivo que solo lee tu usuario (D-48).
 - **El token del bot** aparece en la lista de procesos de tu Mac mientras corre el gateway (goose
   solo lo acepta como argumento). Solo lo ve tu usuario.
 - **La Mac tiene que estar despierta.** Si duerme a las 7:00, el resumen sale al despertar.
@@ -85,7 +101,7 @@ Después, la prueba de inyección: `mvp/pruebas/prueba-inyeccion-correo.md`.
 
 ## Actualizar o quitar
 
-- Actualizar: `git pull` en esta rama y `mvp/bin/mvp-launchd.sh install` (copia `mvp/` a `~/.goose-mvp/app`).
+- Actualizar: `git pull` en `~/code/a2a/h-e-owner/asistente-mvp` y `mvp/bin/mvp-launchd.sh install` (copia `mvp/` a `~/.goose-mvp/app`).
 - Cambiar una clave: `mvp/bin/mvp-setup.sh --rotate TELEGRAM_BOT_TOKEN` (o la que sea).
 - Quitar: `mvp/bin/mvp-launchd.sh uninstall`, borrar `~/.goose-mvp`, borrar las entradas `asistente-mvp`
   del Llavero, revocar el acceso en https://myaccount.google.com/permissions y borrar el bot en @BotFather.

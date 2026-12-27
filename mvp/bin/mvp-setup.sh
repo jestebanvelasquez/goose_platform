@@ -7,7 +7,7 @@
 #   mvp/bin/mvp-setup.sh --force-config   regenerar config.yaml (guarda copia; se pierde el emparejamiento)
 #
 # Variables opcionales:
-#   GOOSE_BIN    binario de goose a instalar (por defecto, `goose` del PATH)
+#   GOOSE_BIN    binario de goose a instalar (por defecto, el que instaló goose-platform)
 #   GOOSE_MODEL  modelo de DeepSeek (por defecto deepseek-v4-pro)
 #   MVP_ROOT     carpeta del perfil (por defecto ~/.goose-mvp)
 set -euo pipefail
@@ -56,9 +56,10 @@ chmod 700 "$MVP_ROOT"
 # 2. Copia propia del binario de goose. Queda dentro del perfil porque el
 #    sandbox no deja leer ~/code, y así una compilación nueva no cambia el MVP
 #    hasta que vuelvas a correr este script. Se reemplaza con mv (atómico).
-src_bin="${GOOSE_BIN:-$(command -v goose || true)}"
-[[ -n "$src_bin" && -x "$src_bin" ]] \
-  || die "no encuentro goose. Indica cuál usar: GOOSE_BIN=/ruta/a/goose $0"
+#    No se busca `goose` en el PATH: puede ser una versión sin el audit.
+src_bin="${GOOSE_BIN:-$HOME/.local/share/goose-platform/goose}"
+[[ -f "$src_bin" && -x "$src_bin" ]] \
+  || die "no encuentro el goose de tu fork en $src_bin. Indica cuál usar: GOOSE_BIN=/ruta/a/goose $0"
 cp "$src_bin" "$MVP_GOOSE.new"
 chmod 755 "$MVP_GOOSE.new"
 mv -f "$MVP_GOOSE.new" "$MVP_GOOSE"
